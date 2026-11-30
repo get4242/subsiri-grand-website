@@ -35,11 +35,30 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const [initiallyAdding, setInitiallyAdding] = useState(false);
   const [propertyRows, setPropertyRows] = useState(properties);
+  const [articleRows, setArticleRows] = useState(articles);
+  const [articleStatus, setArticleStatus] = useState<"loading" | "ready" | "error">("loading");
   const [dataMode, setDataMode] = useState<"loading" | "connected" | "fallback">("loading");
   const [leads, setLeads] = useState<AdminLead[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationStatus>({ googleSheets: false, lineOA: false, login: true, imageUploads: false });
   const available = useMemo(() => propertyRows.filter((item) => item.status !== "sold").length, [propertyRows]);
   const sold = propertyRows.length - available;
+  const publishedArticles = articleRows.filter((article) => article.enabled !== false).length;
+
+  useEffect(() => {
+    if (activeTab !== "dashboard") return;
+    let cancelled = false;
+    fetch("/.netlify/functions/admin-content?kind=articles", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok || !Array.isArray(body.records)) throw new Error("Cannot load articles");
+        if (!cancelled) {
+          setArticleRows(mergeBySlug(articles, body.records));
+          setArticleStatus("ready");
+        }
+      })
+      .catch(() => { if (!cancelled) setArticleStatus("error"); });
+    return () => { cancelled = true; };
+  }, [activeTab, articles]);
 
   useEffect(() => {
     fetch("/.netlify/functions/admin-properties", { credentials: "same-origin", cache: "no-store" })
@@ -68,7 +87,7 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
   return <div className="admin-shell">
     <aside className="admin-sidebar">
       <div className="admin-brand"><span>SG</span><div><strong>SUBSIRI</strong><small>ADMIN SYSTEM</small></div></div>
-      <nav aria-label="เมนูผู้ดูแลตัวอย่าง">{tabs.map((tab) => <button key={tab.id} type="button" className={activeTab === tab.id ? "is-active" : ""} onClick={() => { setInitiallyAdding(false); setActiveTab(tab.id); }}><span aria-hidden="true">{tab.icon}</span>{tab.label}</button>)}</nav>
+      <nav aria-label="เมนูผู้ดูแลตัวอย่าง">{tabs.map((tab) => <button key={tab.id} type="button" className={activeTab === tab.id ? "is-active" : ""} onClick={() => { setInitiallyAdding(false); if (tab.id === "dashboard" && activeTab !== "dashboard") setArticleStatus("loading"); setActiveTab(tab.id); }}><span aria-hidden="true">{tab.icon}</span>{tab.label}</button>)}</nav>
       <Link className="admin-back-link" href="/">← กลับหน้าบ้าน</Link>
     </aside>
 
@@ -79,7 +98,7 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
       <main className="admin-content">
         {activeTab === "dashboard" && <>
           <section className="admin-summary" aria-label="ข้อมูลสรุป">
-            {[{ label: "ที่ดินพร้อมขาย", value: available, note: `จากทั้งหมด ${propertyRows.length} แปลง` }, { label: "ขายแล้ว", value: sold, note: "สถานะจากข้อมูลปัจจุบัน" }, { label: "ลีดใหม่", value: leads.filter((lead) => !lead.status || lead.status === "ใหม่").length, note: `จากลูกค้าทั้งหมด ${leads.length} ราย` }, { label: "บทความ", value: articles.length, note: "เผยแพร่ในเว็บไซต์" }].map((item) => <article key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}
+            {[{ label: "ที่ดินพร้อมขาย", value: available, note: `จากทั้งหมด ${propertyRows.length} แปลง` }, { label: "ขายแล้ว", value: sold, note: "สถานะจากข้อมูลปัจจุบัน" }, { label: "ลีดใหม่", value: leads.filter((lead) => !lead.status || lead.status === "ใหม่").length, note: `จากลูกค้าทั้งหมด ${leads.length} ราย` }, { label: "บทความ", value: articleStatus === "ready" ? publishedArticles : "—", note: articleStatus === "loading" ? "กำลังโหลดบทความ" : articleStatus === "error" ? "โหลดจำนวนบทความไม่สำเร็จ" : "เผยแพร่ในเว็บไซต์" }].map((item) => <article key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}
           </section>
           <section className="admin-panel"><div className="admin-panel-heading"><div><p>RECENT LEADS</p><h2>ลูกค้าที่ต้องติดตาม</h2></div><button type="button" onClick={() => setActiveTab("customers")}>ดูทั้งหมด</button></div><AdminLeadsPanel leads={leads} compact onChange={setLeads}/></section>
           <div className="admin-dashboard-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><p>PROPERTY STATUS</p><h2>สถานะที่ดิน</h2></div></div><div className="admin-progress"><div><span>พร้อมขาย</span><strong>{available}</strong></div><progress max={Math.max(propertyRows.length, 1)} value={available}/><div><span>ขายแล้ว</span><strong>{sold}</strong></div><progress max={Math.max(propertyRows.length, 1)} value={sold}/></div></section><section className="admin-panel"><div className="admin-panel-heading"><div><p>QUICK ACTIONS</p><h2>เมนูลัด</h2></div></div><div className="admin-quick-actions"><button type="button" onClick={() => { setInitiallyAdding(true); setActiveTab("properties"); }}>＋ เพิ่มที่ดิน</button><button type="button" onClick={() => setActiveTab("articles")}>▤ จัดการบทความ</button><button type="button" onClick={() => setActiveTab("promotions")}>％ ตั้งค่าโปรโมชั่น</button></div></section></div>
@@ -91,7 +110,7 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
 
         {activeTab === "services" && <AdminContentManager kind="services" initial={services}/>}
 
-        {activeTab === "articles" && <AdminContentManager kind="articles" initial={articles}/>}
+        {activeTab === "articles" && <AdminContentManager kind="articles" initial={articleRows}/>}
 
         {activeTab === "customers" && <section className="admin-panel"><div className="admin-panel-heading"><div><p>LEAD PIPELINE</p><h2>ลูกค้าและการติดตาม</h2></div></div><AdminLeadsPanel leads={leads} onChange={setLeads}/></section>}
 

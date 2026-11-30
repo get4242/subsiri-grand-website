@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { ChangeEvent, FormEvent, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { createAdminSlug } from "@/lib/admin-slug";
 import { mergeBySlug } from "@/lib/cms-data";
 
 export type AdminContentKind = "services" | "articles" | "promotions";
@@ -16,10 +17,6 @@ export type AdminContentRecord = {
 const labels = { services: { title: "บริการของบริษัท", add: "เพิ่มบริการ" }, articles: { title: "บทความ", add: "เขียนบทความ" }, promotions: { title: "โปรโมชั่นบนเว็บไซต์", add: "สร้างโปรโมชั่น" } };
 const toLines = (items?: { title: string; description: string }[]) => items?.map((item) => `${item.title} | ${item.description}`).join("\n") ?? "";
 const parseLines = (value: string) => value.split("\n").map((line) => { const [title, ...rest] = line.split("|"); return { title: title.trim(), description: rest.join("|").trim() }; }).filter((item) => item.title);
-const automaticSlug = (title: string, kind: AdminContentKind) => {
-  const latin = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-  return latin || `${kind === "services" ? "service" : kind === "articles" ? "article" : "promotion"}-${Date.now()}`;
-};
 
 type UploadPreview = {
   name: string;
@@ -30,6 +27,7 @@ type UploadPreview = {
 
 export function AdminContentManager({ kind, initial }: { kind: AdminContentKind; initial: AdminContentRecord[] }) {
   const [records, setRecords] = useState(initial); const [editing, setEditing] = useState<AdminContentRecord | null>(null);
+  const draftSlug = useRef("");
   const [saving, setSaving] = useState(false); const [message, setMessage] = useState("");
   const [uploadPreview, setUploadPreview] = useState<UploadPreview | null>(null);
   useEffect(() => { fetch(`/.netlify/functions/admin-content?kind=${kind}`, { credentials: "same-origin", cache: "no-store" }).then(async (response) => { const body = await response.json(); if (response.ok && Array.isArray(body.records) && body.records.length) setRecords((current) => mergeBySlug(current, body.records)); }).catch(() => null); }, [kind]);
@@ -40,8 +38,10 @@ export function AdminContentManager({ kind, initial }: { kind: AdminContentKind;
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget); const val = (name: string) => String(form.get(name) || "").trim();
+    if (!editing) return;
+    if (!editing.slug && !draftSlug.current) draftSlug.current = createAdminSlug(kind);
     const title = val("title");
-    const base: AdminContentRecord = { ...editing, slug: editing?.slug || automaticSlug(title, kind), title, description: val("description"), enabled: form.get("enabled") === "on" };
+    const base: AdminContentRecord = { ...editing, slug: editing.slug || draftSlug.current, title, description: val("description"), enabled: form.get("enabled") === "on" };
     if (kind === "services") Object.assign(base, { number: val("number"), note: val("note"), href: val("href"), image: val("image"), imageAlt: val("imageAlt"), scopeTitle: val("scopeTitle"), scope: parseLines(val("scope")), steps: parseLines(val("steps")), price: val("price"), priceNote: val("priceNote"), disclaimer: val("disclaimer") });
     if (kind === "articles") Object.assign(base, { category: val("category"), excerpt: val("excerpt"), publishedAt: val("publishedAt"), readingTime: val("readingTime"), coverImage: val("coverImage"), coverImageAlt: val("coverImageAlt"), paragraphs: val("paragraphs").split("\n\n").map((p) => p.trim()).filter(Boolean) });
     if (kind === "promotions") Object.assign(base, { eyebrow: val("eyebrow"), ctaLabel: val("ctaLabel"), ctaHref: val("ctaHref") });
@@ -64,7 +64,7 @@ export function AdminContentManager({ kind, initial }: { kind: AdminContentKind;
     catch (reason) { const detail = reason instanceof Error ? reason.message : "อัปโหลดรูปไม่สำเร็จ"; setUploadPreview({ name: file.name, preview, status: "error", detail: `อัปโหลดไม่สำเร็จ: ${detail}` }); }
     finally { setSaving(false); event.target.value = ""; }
   };
-  const openEditor = (record: AdminContentRecord) => { setMessage(""); setUploadPreview(null); setEditing({ ...record }); };
+  const openEditor = (record: AdminContentRecord) => { draftSlug.current = ""; setMessage(""); setUploadPreview(null); setEditing({ ...record }); };
   const imageUpload = (label: string, currentImage?: string) => <div className="admin-content-uploader">
     <label>{label}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={upload}/></label>
     <p>รองรับ JPG, PNG, WebP, GIF ไม่เกิน 5 MB · จัดเก็บใน Netlify Blobs เดียวกับรูปที่ดิน</p>
@@ -76,9 +76,10 @@ export function AdminContentManager({ kind, initial }: { kind: AdminContentKind;
   </div>;
   const blank: AdminContentRecord = { slug: "", title: "", description: "", enabled: true };
   return <section className="admin-panel"><div className="admin-panel-heading"><div><p>{kind.toUpperCase()}</p><h2>{labels[kind].title}</h2></div><button className="is-primary" type="button" onClick={() => openEditor(blank)}>＋ {labels[kind].add}</button></div>{message && <p className="admin-form-message" role="status">{message}</p>}<div className="admin-card-list">{records.map((record) => <article key={record.slug}><span>{record.number || "•"}</span><div><h3>{record.title}</h3><p>{record.description || record.excerpt}</p></div><button type="button" onClick={() => openEditor(record)}>แก้ไข</button></article>)}</div>
-    {editing && <div className="admin-editor-backdrop"><section className="admin-editor" role="dialog" aria-modal="true"><div className="admin-panel-heading"><h2>{editing.slug ? `แก้ไข ${editing.title}` : labels[kind].add}</h2><button type="button" onClick={() => setEditing(null)}>ปิด</button></div><form onSubmit={submit}><div className="admin-form-grid"><label>ชื่อ URL (Slug)<input name="slug" defaultValue={editing.slug} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required readOnly={Boolean(editing.slug)}/><small>เช่น feng-shui หรือ article-name</small></label><label>ชื่อเรื่อง<input name="title" defaultValue={editing.title} required/></label><label className="admin-check"><input name="enabled" type="checkbox" defaultChecked={editing.enabled !== false}/> เปิดแสดงบนเว็บไซต์</label>{kind === "services" && <><label>ลำดับ<input name="number" defaultValue={editing.number}/></label><label>ชื่ออังกฤษสั้น<input name="note" defaultValue={editing.note}/></label><label>ลิงก์หน้า<input name="href" defaultValue={editing.href}/></label><label>ราคา<input name="price" defaultValue={editing.price}/></label><label>หัวข้อขอบเขต<input name="scopeTitle" defaultValue={editing.scopeTitle}/></label></>}{kind === "articles" && <><label>หมวดหมู่<input name="category" defaultValue={editing.category}/></label><label>วันที่เผยแพร่<input name="publishedAt" defaultValue={editing.publishedAt}/></label><label>เวลาอ่าน<input name="readingTime" defaultValue={editing.readingTime}/></label></>}{kind === "promotions" && <><label>ข้อความด้านบน<input name="eyebrow" defaultValue={editing.eyebrow}/></label><label>ข้อความปุ่ม<input name="ctaLabel" defaultValue={editing.ctaLabel}/></label><label>ลิงก์ปุ่ม<input name="ctaHref" defaultValue={editing.ctaHref}/></label></>}</div><label>รายละเอียด<textarea name="description" defaultValue={editing.description} rows={4}/></label>
+    {editing && <div className="admin-editor-backdrop"><section className="admin-editor" role="dialog" aria-modal="true"><div className="admin-panel-heading"><h2>{editing.slug ? `แก้ไข ${editing.title}` : labels[kind].add}</h2><button type="button" onClick={() => setEditing(null)}>ปิด</button></div><form onSubmit={submit}><div className="admin-form-grid"><label>ชื่อเรื่อง<input name="title" defaultValue={editing.title} required/></label><label className="admin-check"><input name="enabled" type="checkbox" defaultChecked={editing.enabled !== false}/> เปิดแสดงบนเว็บไซต์</label>{kind === "services" && <><label>ลำดับ<input name="number" defaultValue={editing.number}/></label><label>ชื่ออังกฤษสั้น<input name="note" defaultValue={editing.note}/></label><label>ลิงก์หน้า<input name="href" defaultValue={editing.href}/></label><label>ราคา<input name="price" defaultValue={editing.price}/></label><label>หัวข้อขอบเขต<input name="scopeTitle" defaultValue={editing.scopeTitle}/></label></>}{kind === "articles" && <><label>หมวดหมู่<input name="category" defaultValue={editing.category}/></label><label>วันที่เผยแพร่<input name="publishedAt" defaultValue={editing.publishedAt}/></label><label>เวลาอ่าน<input name="readingTime" defaultValue={editing.readingTime}/></label></>}{kind === "promotions" && <><label>ข้อความด้านบน<input name="eyebrow" defaultValue={editing.eyebrow}/></label><label>ข้อความปุ่ม<input name="ctaLabel" defaultValue={editing.ctaLabel}/></label><label>ลิงก์ปุ่ม<input name="ctaHref" defaultValue={editing.ctaHref}/></label></>}</div><label>รายละเอียด<textarea name="description" defaultValue={editing.description} rows={4}/></label>
       {kind === "services" && <><label>ขอบเขตบริการ — หัวข้อ | รายละเอียด<textarea name="scope" defaultValue={toLines(editing.scope)} rows={6}/></label><label>ขั้นตอน — หัวข้อ | รายละเอียด<textarea name="steps" defaultValue={toLines(editing.steps)} rows={6}/></label><label>หมายเหตุราคา<textarea name="priceNote" defaultValue={editing.priceNote}/></label><label>ข้อควรทราบ<textarea name="disclaimer" defaultValue={editing.disclaimer}/></label><input type="hidden" name="image" value={editing.image || ""}/>{imageUpload("รูปบริการ", editing.image)}<label>คำอธิบายรูป<input name="imageAlt" defaultValue={editing.imageAlt}/></label></>}
       {kind === "articles" && <><label>ข้อความสรุป<textarea name="excerpt" defaultValue={editing.excerpt}/></label><label>เนื้อหาบทความ — เว้นหนึ่งบรรทัดเพื่อขึ้นย่อหน้าใหม่<textarea name="paragraphs" defaultValue={editing.paragraphs?.join("\n\n")} rows={10}/></label><input type="hidden" name="coverImage" value={editing.coverImage || ""}/>{imageUpload("ภาพปกบทความ", editing.coverImage)}<label>คำอธิบายภาพ<input name="coverImageAlt" defaultValue={editing.coverImageAlt}/></label></>}
+      {message && <p className="admin-form-message" role="status">{message}</p>}
       <div className="admin-editor-actions"><button type="button" onClick={() => setEditing(null)}>ยกเลิก</button><button type="submit" disabled={saving}>{saving ? "กำลังบันทึก…" : "บันทึกข้อมูล"}</button></div></form></section></div>}
   </section>;
 }

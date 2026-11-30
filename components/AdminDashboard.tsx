@@ -33,7 +33,7 @@ const tabs: { id: AdminTab; label: string; icon: string }[] = [
 
 export function AdminDashboard({ properties, services, articles }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
-  const [notice, setNotice] = useState("");
+  const [initiallyAdding, setInitiallyAdding] = useState(false);
   const [propertyRows, setPropertyRows] = useState(properties);
   const [dataMode, setDataMode] = useState<"loading" | "connected" | "fallback">("loading");
   const [leads, setLeads] = useState<AdminLead[]>([]);
@@ -64,15 +64,11 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
       .catch(() => setLeads([]));
   }, []);
 
-  const uiOnly = (message: string) => {
-    setNotice(`${message} — ปุ่มนี้เป็น UI ตัวอย่างและยังไม่บันทึกข้อมูล`);
-    window.setTimeout(() => setNotice(""), 3200);
-  };
 
   return <div className="admin-shell">
     <aside className="admin-sidebar">
       <div className="admin-brand"><span>SG</span><div><strong>SUBSIRI</strong><small>ADMIN SYSTEM</small></div></div>
-      <nav aria-label="เมนูผู้ดูแลตัวอย่าง">{tabs.map((tab) => <button key={tab.id} type="button" className={activeTab === tab.id ? "is-active" : ""} onClick={() => setActiveTab(tab.id)}><span aria-hidden="true">{tab.icon}</span>{tab.label}</button>)}</nav>
+      <nav aria-label="เมนูผู้ดูแลตัวอย่าง">{tabs.map((tab) => <button key={tab.id} type="button" className={activeTab === tab.id ? "is-active" : ""} onClick={() => { setInitiallyAdding(false); setActiveTab(tab.id); }}><span aria-hidden="true">{tab.icon}</span>{tab.label}</button>)}</nav>
       <Link className="admin-back-link" href="/">← กลับหน้าบ้าน</Link>
     </aside>
 
@@ -86,11 +82,11 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
             {[{ label: "ที่ดินพร้อมขาย", value: available, note: `จากทั้งหมด ${propertyRows.length} แปลง` }, { label: "ขายแล้ว", value: sold, note: "สถานะจากข้อมูลปัจจุบัน" }, { label: "ลีดใหม่", value: leads.filter((lead) => !lead.status || lead.status === "ใหม่").length, note: `จากลูกค้าทั้งหมด ${leads.length} ราย` }, { label: "บทความ", value: articles.length, note: "เผยแพร่ในเว็บไซต์" }].map((item) => <article key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></article>)}
           </section>
           <section className="admin-panel"><div className="admin-panel-heading"><div><p>RECENT LEADS</p><h2>ลูกค้าที่ต้องติดตาม</h2></div><button type="button" onClick={() => setActiveTab("customers")}>ดูทั้งหมด</button></div><AdminLeadsPanel leads={leads} compact onChange={setLeads}/></section>
-          <div className="admin-dashboard-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><p>PROPERTY STATUS</p><h2>สถานะที่ดิน</h2></div></div><div className="admin-progress"><div><span>พร้อมขาย</span><strong>{available}</strong></div><progress max={Math.max(propertyRows.length, 1)} value={available}/><div><span>ขายแล้ว</span><strong>{sold}</strong></div><progress max={Math.max(propertyRows.length, 1)} value={sold}/></div></section><section className="admin-panel"><div className="admin-panel-heading"><div><p>QUICK ACTIONS</p><h2>เมนูลัด</h2></div></div><div className="admin-quick-actions"><button type="button" onClick={() => { setActiveTab("properties"); uiOnly("เปิดฟอร์มเพิ่มที่ดิน"); }}>＋ เพิ่มที่ดิน</button><button type="button" onClick={() => setActiveTab("articles")}>▤ จัดการบทความ</button><button type="button" onClick={() => setActiveTab("promotions")}>％ ตั้งค่าโปรโมชั่น</button></div></section></div>
+          <div className="admin-dashboard-grid"><section className="admin-panel"><div className="admin-panel-heading"><div><p>PROPERTY STATUS</p><h2>สถานะที่ดิน</h2></div></div><div className="admin-progress"><div><span>พร้อมขาย</span><strong>{available}</strong></div><progress max={Math.max(propertyRows.length, 1)} value={available}/><div><span>ขายแล้ว</span><strong>{sold}</strong></div><progress max={Math.max(propertyRows.length, 1)} value={sold}/></div></section><section className="admin-panel"><div className="admin-panel-heading"><div><p>QUICK ACTIONS</p><h2>เมนูลัด</h2></div></div><div className="admin-quick-actions"><button type="button" onClick={() => { setInitiallyAdding(true); setActiveTab("properties"); }}>＋ เพิ่มที่ดิน</button><button type="button" onClick={() => setActiveTab("articles")}>▤ จัดการบทความ</button><button type="button" onClick={() => setActiveTab("promotions")}>％ ตั้งค่าโปรโมชั่น</button></div></section></div>
         </>}
 
         {activeTab === "properties" && (
-          <AdminPropertiesPanel properties={propertyRows} onChange={setPropertyRows} />
+          <AdminPropertiesPanel initiallyAdding={initiallyAdding} properties={propertyRows} onChange={setPropertyRows} />
         )}
 
         {activeTab === "services" && <AdminContentManager kind="services" initial={services}/>}
@@ -103,7 +99,6 @@ export function AdminDashboard({ properties, services, articles }: AdminDashboar
 
         {activeTab === "settings" && <section className="admin-settings-grid"><AdminCompanySettings integrations={integrations}/><AdminContactSettings/></section>}
       </main>
-      {notice && <div className="admin-toast" role="status">{notice}</div>}
     </div>
   </div>;
 }
